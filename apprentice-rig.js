@@ -4,7 +4,8 @@
    or re-centred per layer. Rules taken from rig.json:
    - drawOrder is the only paint order; depth is used for parallax only.
    - clipMask multiplies alpha (destination-in). face-skin is clipped once at load (static);
-     each iris is moved by the gaze first and then clipped by its fixed eye-aperture mask.
+     each iris is moved by the gaze first and then clipped by its fixed eye-aperture mask
+     (resting position first eased toward the aperture's middle, see IRIS_CENTER).
    - Exclusive switches: one mouth at the mouth-closed slot; per side, the neutral eye group
      (white, iris, upper/lower lid) is replaced as a whole by closed / sparkle / smile. Brows stay.
    - head-base.png is an alias of face-skin and is never drawn.
@@ -27,6 +28,12 @@
   // rig px of relative shift between depth 0 and 1 at full look. 20 exposed the ear-layer cut edge at
   // the jaw (face-core vs ear vs hair-back sliding apart); 10 keeps it hidden at full gaze.
   const PARALLAX = 10;
+  // The drawn irises rest against the nose side of their apertures (≈2 rig px of room there, ≈21 toward
+  // the outer corner). Moving both by radiusX then clipped the nose-side iris flat while the other one
+  // landed mid-eye and read as looking ahead; giving each side its own travel made one eye look slower.
+  // So both keep the same travel, and the resting iris moves this fraction of the way to the middle of
+  // its aperture first (measured from the masks at load). 0 = as drawn; 0.8 picked in a live demo.
+  const IRIS_CENTER = 0.8;
   const FRAMING = {              // visible box in rig units: [x, y, width] (height follows the canvas)
     card: { x: 316, y: 47, w: 1412 },
     mini: { x: 628, y: 165, w: 788 },
@@ -51,6 +58,7 @@
     const root = opts.root ? new URL(opts.root, location.href).href : DEFAULT_ROOT;
     const ext = opts.ext || ".webp", ver = opts.root ? "" : "?v=rig3";
     const parallax = opts.parallax != null ? +opts.parallax : PARALLAX;   // harness override for asset QA
+    const irisCenter = opts.irisCenter != null ? +opts.irisCenter : IRIS_CENTER;
     const url = f => root + base(f) + ext + ver;
     const ctx = canvas.getContext("2d");
     const reduced = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
@@ -64,7 +72,7 @@
       lx: spring(22, 8), ly: spring(22, 8),        // head "look" lags the eyes, so both turn as one
       br: { on: true, phase: 0, period: 4.2, rate: 1, rateT: 1, depth: 1, depthT: 1, sigh: 0 }, breathV: 0,
     };
-    let rig, info, img = {}, faceSkin = null, eyeBuf = {}, raf = 0, last = 0, t = 0, alive = true, blinkT = 0;
+    let rig, info, img = {}, faceSkin = null, eyeBuf = {}, irisRest = {}, raf = 0, last = 0, t = 0, alive = true, blinkT = 0;
     let outfit = { id: "default", im: null }, outfitTok = 0;
     const wardrobe = {};                        // id → Promise<Image|null>, loaded on first use
     const OUTFIT_BB = { y: 0 };                 // unknown extent: breathe strips from the top
@@ -86,6 +94,32 @@
       x.drawImage(mask, 0, 0, c.width, c.height);
       return c;
     }
+    // rig px the resting iris can move left / right before its aperture clips it: median over the rows
+    // where the aperture is at least 80% of its widest, so the tapered corners don't count
+    function irisRoom(s) {
+      const li = info["iris-" + s], b = eyeBuf[s], mask = li && li.clipMask && img[base(li.clipMask)];
+      if (!mask) return null;
+      const w = Math.ceil(b.w), h = Math.ceil(b.h), c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      const o = c.getContext("2d", { willReadFrequently: true });
+      const alpha = im => { o.clearRect(0, 0, w, h); o.drawImage(im, -b.x, -b.y, 2048, 2048); return o.getImageData(0, 0, w, h).data; };
+      let I, M;
+      try { I = alpha(img["iris-" + s]); M = alpha(mask); } catch (e) { return null; }   // tainted canvas: keep as drawn
+      const rows = [];
+      for (let y = 0; y < h; y++) {
+        let i0 = -1, i1 = -1, m0 = -1, m1 = -1;
+        for (let x = 0; x < w; x++) {
+          const k = (y * w + x) * 4 + 3;
+          if (I[k] > 128) { if (i0 < 0) i0 = x; i1 = x; }
+          if (M[k] > 128) { if (m0 < 0) m0 = x; m1 = x; }
+        }
+        if (i0 >= 0 && m0 >= 0) rows.push({ aw: m1 - m0, left: i0 - m0, right: m1 - i1 });
+      }
+      if (!rows.length) return null;
+      const wide = Math.max(...rows.map(r => r.aw)) * 0.8, mid = rows.filter(r => r.aw >= wide);
+      const med = a => a.sort((p, q) => p - q)[a.length >> 1];
+      return { left: Math.max(0, med(mid.map(r => r.left))), right: Math.max(0, med(mid.map(r => r.right))) };
+    }
     const ready = (async () => {
       rig = await (await fetch(root + "rig.json" + ver)).json();
       const aliases = rig.aliases || {};
@@ -106,6 +140,8 @@
         const x0 = Math.min(...boxes.map(b => b.x)) - pad, y0 = Math.min(...boxes.map(b => b.y)) - pad;
         const x1 = Math.max(...boxes.map(b => b.x + b.width)) + pad, y1 = Math.max(...boxes.map(b => b.y + b.height)) + pad;
         eyeBuf[s] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, c: document.createElement("canvas"), s: 0 };
+        const room = irisRoom(s);
+        irisRest[s] = room ? (room.right - room.left) / 2 * irisCenter : 0;
       });
       resize(); start();
     })();
@@ -241,7 +277,7 @@
     function drawIris(sd, im, mask, k) {
       const e = rig.eyes[sd].irisMovementEllipse, b = eyeBuf[sd];
       let ux = st.gx.x, uy = st.gy.x; const m = Math.hypot(ux, uy); if (m > 1) { ux /= m; uy /= m; }
-      const ox = ux * e.radiusX, oy = uy * e.radiusY;
+      const ox = (irisRest[sd] || 0) + ux * e.radiusX, oy = uy * e.radiusY;
       const sc = Math.min(2, k);                           // buffer at device resolution
       const w = Math.ceil(b.w * sc), h = Math.ceil(b.h * sc);
       if (b.c.width !== w || b.c.height !== h) { b.c.width = w; b.c.height = h; }
