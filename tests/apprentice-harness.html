@@ -37,7 +37,7 @@
     <h2>素材 QA 姿勢（暫停後切換；P = 視差）</h2>
     <div class="row" id="poses"></div>
     <div class="row">視差 <button data-p="10">10（線上）</button><button data-p="20">20（目標）</button>
-      <span class="hint">?qa=1：開頁即暫停、關呼吸與眨眼</span></div>
+      <span class="hint">?qa=1：開頁即暫停、關呼吸與眨眼；?iris=0：虹膜靜止位置照原畫</span></div>
     <h2>遊戲狀態（apprentice.js 的映射）</h2><div class="row" id="presets"></div>
     <h2>眼睛</h2><div class="row" id="eyes"></div>
     <h2>嘴型（九選一）</h2><div class="row" id="mouths"></div>
@@ -86,7 +86,8 @@ const pick = k => (q.get(k) && sameOrigin(q.get(k)) ? q.get(k) : undefined);
 const ext = [".png", ".webp"].includes(q.get("ext")) ? q.get("ext") : undefined;
 const SRC = { A: pick("root"), B: pick("alt") };
 const qaMode = q.get("qa") === "1";
-const cfg = { src: "A", parallax: +q.get("p") || undefined };
+const cfg = { src: "A", parallax: +q.get("p") || undefined,
+  irisCenter: q.get("iris") != null && isFinite(q.get("iris")) ? +q.get("iris") : undefined };   // ?iris=0 = irises as drawn
 // zoomed QA framings in rig units (the stage stays 3:4)
 Object.assign(ApprenticeRig.FRAMING, {
   face: { x: 660, y: 330, w: 730 }, eyes: { x: 830, y: 430, w: 390 },
@@ -118,7 +119,7 @@ const showManual = () => Object.keys(manual).forEach(id => {
 function make() {
   if (rig) rig.destroy();
   const root = SRC[cfg.src];
-  rig = ApprenticeRig.create(cv, { framing, root, ext: root ? ext : undefined, parallax: cfg.parallax, autoBlink: !qaMode });
+  rig = ApprenticeRig.create(cv, { framing, root, ext: root ? ext : undefined, parallax: cfg.parallax, irisCenter: cfg.irisCenter, autoBlink: !qaMode });
   window.rig = rig;
   ["outfits", "layers"].forEach(id => ($(id).textContent = ""));
   rig.ready.then(() => {
