@@ -56,6 +56,7 @@
         rollbackBackup = null;
       }
       localStorage.setItem(KEY, JSON.stringify(S));
+      return true;
     } catch {} // A failed backup leaves the newer save untouched; retry next time.
   };
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -1482,7 +1483,42 @@
       setTimeout(() => say("📋 今日委託出爐！點我看看有什麼任務", 3200), 4500);
     }
   }
-  if (typeof window !== "undefined") window.CloudletPet = { appearance: homeAppearance };
+  // Keep the debit, ownership and layout in a single storage write.
+  function homeWallet() {
+    return { coins: S?.coins ?? 0, layout: { ...S?.homeLayout } };
+  }
+  function arrangeHome(id, slot) {
+    const catalog = window.CloudletHomeModel?.decor;
+    const item = catalog?.find(d => d.id === id);
+    if (!S || !enabled() || !item || !Number.isInteger(slot) || slot < -1 || slot > 3) return false;
+    const { coins, layout } = homeWallet();
+    const owned = Object.hasOwn(layout, id);
+    if (!owned && (slot === -1 || !Number.isSafeInteger(coins) || coins < item.price)) return false;
+    if (slot >= 0) {
+      const other = catalog.find(d => layout[d.id] === slot);
+      if (other) layout[other.id] = layout[id] ?? -1;
+    }
+    layout[id] = slot;
+    const before = S;
+    S = { ...S, coins: owned ? coins : coins - item.price, homeLayout: layout };
+    if (save()) return true;
+    S = before;
+    return false;
+  }
+  if (typeof window !== "undefined") {
+    window.CloudletPet = { appearance: homeAppearance, homeWallet, arrangeHome };
+    window.addEventListener?.("storage", e => {
+      if (e.key !== KEY || !e.newValue || !S) return;
+      let next;
+      try { next = JSON.parse(e.newValue); } catch { return; }
+      if (next?.ver !== 4 || !Number.isSafeInteger(next.coins)) return;
+      const changed = S.coins !== next.coins || JSON.stringify(S.homeLayout) !== JSON.stringify(next.homeLayout);
+      if (!changed) return;
+      load();
+      renderShop();
+      document.dispatchEvent(new CustomEvent("pet:walletChanged"));
+    });
+  }
   buildToggle();
   if (enabled()) start();
 })();

@@ -121,7 +121,18 @@
       return { left: Math.max(0, med(mid.map(r => r.left))), right: Math.max(0, med(mid.map(r => r.right))) };
     }
     const ready = (async () => {
-      rig = await (await fetch(root + "rig.json" + ver)).json();
+      if (root.startsWith("file:")) {
+        if (!window.LocalApprenticeRig) await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = root + "local-rig.js" + ver;
+          script.onload = () => { script.remove(); resolve(); };
+          script.onerror = () => { script.remove(); reject(new Error("Missing local rig")); };
+          document.head.append(script);
+        });
+        rig = window.LocalApprenticeRig;
+      } else {
+        rig = await (await fetch(root + "rig.json" + ver)).json();
+      }
       const aliases = rig.aliases || {};
       info = {};
       rig.layers.forEach(l => { if (!aliases[l.file]) info[base(l.file)] = l; });

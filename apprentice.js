@@ -7,7 +7,7 @@
    no LLM on this site): streaks, a question she remembers you missing, today's count milestones,
    exam start / halfway / result tier, a daily greeting, idleness and pokes on the card. Generic
    lines are rationed (chance + 15 s cooldown) so she does not comment on every answer.
-   Drawing is done by apprentice-rig.js (2D layer rig: body, head group, face parts, hair).
+   The companion uses apprentice-rig.js (2D) or the optional Sophia VRM rig.
    Companion slot: claiming sets <html data-companion="apprentice"> and dispatches
    "companion:changed"; pet.js stands down while the attribute is present. Phones/tablets never
    see the apprentice — 雲寶 stays the companion there.
@@ -27,13 +27,15 @@
     rare:      { eyes: "neutral", mouth: "o",          brows: [-10, 0], gaze: [0, 0] },       // 驚訝
     celebrate: { eyes: "smile",   mouth: "open-smile", brows: [-4, 0],  gaze: null },         // 得意大笑
   };
-  // Manual mouth switching for a future speech system. Nothing drives it yet — no lip sync.
+  // Manual mouth shapes also drive the typewriter animation.
   const MOUTHS = ["closed", "smile", "a", "i", "u", "e", "o", "open-smile", "frown"];
   const FULL_MAX = 260, FULL_MIN = 180;
 
   const desktop = window.matchMedia("(min-width: 1024px) and (pointer: fine)");
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
+  const MODE_KEY = "app_apprentice_mode";
+  let modeButton;
   const active = () => document.documentElement.dataset.companion === "apprentice";
 
   let panel = null, rig = null, shown = "idle", held = null, ready = false, pointer = null;
@@ -43,7 +45,9 @@
   function show(name) {
     const s = STATE[name];
     if (!rig || !s) return;
-    rig.setEyes(s.eyes); rig.setMouth(s.mouth); rig.setBrows(s.brows[0], s.brows[1]);
+    if (rig.setExpression) rig.setExpression(name);
+    else { rig.setEyes(s.eyes); rig.setBrows(s.brows[0], s.brows[1]); }
+    rig.setMouth(s.mouth);
     shown = name; aim();
   }
   function aim() {                          // held gaze for the state, else follow the pointer
@@ -261,7 +265,7 @@
   const queueLayout = () => { if (!layoutF) layoutF = requestAnimationFrame(layout); };
 
   /* ---------- build / destroy ---------- */
-  function build() {
+  function build(three = get(MODE_KEY) === "3d") {
     if (!window.ApprenticeRig) return;
     panel = document.createElement("aside");
     panel.id = "apprentice";
@@ -274,20 +278,54 @@
     min.title = "縮小"; min.setAttribute("aria-label", "縮小雲端學徒");
     min.onclick = e => { e.stopPropagation(); put(MIN_KEY, "1"); layout(); };
     panel.onclick = () => { if (get(MIN_KEY) === "1") { put(MIN_KEY, null); layout(); } else if (ready) poke(); };
-    panel.append(canvas, min);
+    const status = document.createElement("span");
+    status.className = "ap-loading"; status.setAttribute("role", "status");
+    panel.append(canvas, min, status);
     document.body.appendChild(panel);
     layout();
-    rig = window.ApprenticeRig.create(canvas, { framing: panel.classList.contains("mini") ? "mini" : "card" });
     window.addEventListener("resize", queueLayout);
-    document.addEventListener("click", queueLayout, true);   // view tabs change the free margin
+    document.addEventListener("click", queueLayout, true);
     document.addEventListener("mousemove", onPointer, { passive: true });
-    const p = panel;
-    rig.ready.then(() => {
-      if (panel !== p) return;
-      ready = true; rig.resize(); show(held || "idle"); panel.classList.add("ready");
-      idleT = setInterval(idleCheck, 20000);
-      greet();
-    }, err => console.warn(err));   // fail closed: the card stays hidden if layers are missing
+    selectRig(three);
+  }
+  function selectRig(three) {
+    if (!panel) return;
+    const p = panel, status = p.querySelector(".ap-loading");
+    clearInterval(idleT); hideBubble(); ready = false;
+    if (rig) rig.destroy();
+    const canvas = p.querySelector("canvas").cloneNode(false);
+    p.querySelector("canvas").replaceWith(canvas);
+    p.dataset.mode = three ? "3d" : "2d";
+    p.classList.remove("ready");
+    p.classList.add("loading");
+    status.textContent = three ? "載入 3D…" : "載入中…";
+    syncSwitch();
+    const current = () => panel === p && canvas.parentNode === p;
+    function failed(error) {
+      if (!current()) return;
+      console.warn(error);
+      if (three) {
+        put(MODE_KEY, null);
+        selectRig(false);
+        modeButton.title = "3D 無法載入，已切回 2D。點此重試";
+      } else {
+        put(KEY, null); claim(false);
+        modeButton.title = "角色載入失敗，點此重試 Sophia 3D";
+      }
+    }
+    try {
+      rig = (three ? window.SophiaRig : window.ApprenticeRig).create(canvas, {
+        framing: p.classList.contains("mini") ? "mini" : "card", onError: failed
+      });
+      rig.ready.then(() => {
+        if (!current()) return;
+        ready = true; rig.resize(); show(held || shown);
+        if (held === "think") { pose(1.5, 0); breathe(.8, .7); }
+        status.textContent = ""; p.classList.remove("loading"); p.classList.add("ready");
+        idleT = setInterval(idleCheck, 20000);
+        if (!held) greet();
+      }).catch(failed);
+    } catch (error) { failed(error); }
   }
   function destroy() {
     clearTimeout(exprT); clearTimeout(poseT); clearTimeout(breathT); cancelAnimationFrame(layoutF); layoutF = 0;
@@ -302,17 +340,21 @@
   }
 
   /* ---------- companion slot + switch button (desktop only) ---------- */
-  function claim(on) {
+  function claim(on, three) {
     if (on === active()) return;
     if (on) document.documentElement.dataset.companion = "apprentice";
     else delete document.documentElement.dataset.companion;
-    if (on) build(); else destroy();
+    if (on) build(three); else destroy();
     document.dispatchEvent(new CustomEvent("companion:changed", { detail: { companion: on ? "apprentice" : "pet" } }));
     syncSwitch();
   }
   function syncSwitch() {
     if (!sw) return;
     const on = active();
+    const is3D = on && panel?.dataset.mode === "3d";
+    modeButton.textContent = is3D ? "2D" : "3D";
+    modeButton.title = is3D ? "切換為 2D 雲端學徒" : "切換為 Sophia 3D 學徒";
+    modeButton.setAttribute("aria-label", modeButton.title);
     sw.textContent = on ? "☁" : "🧪";
     sw.title = on ? "換回雲寶" : "換成雲端學徒";
     sw.setAttribute("aria-label", sw.title);
@@ -323,13 +365,21 @@
         sw = document.createElement("button");
         sw.id = "companionSwitch"; sw.type = "button";
         sw.onclick = () => { const on = !active(); put(KEY, on ? "apprentice" : null); claim(on); };
-        document.body.appendChild(sw);
+        modeButton = document.createElement("button");
+        modeButton.id = "apprenticeMode"; modeButton.type = "button";
+        modeButton.onclick = () => {
+          const three = panel?.dataset.mode !== "3d";
+          put(MODE_KEY, three ? "3d" : null);
+          if (active()) selectRig(three);
+          else { put(KEY, "apprentice"); claim(true, three); }
+        };
+        document.body.append(sw, modeButton);
       }
       claim(get(KEY) === "apprentice");
       syncSwitch();
     } else {
       claim(false);
-      if (sw) { sw.remove(); sw = null; }
+      if (sw) { sw.remove(); modeButton.remove(); sw = modeButton = null; }
     }
   }
 
