@@ -603,7 +603,7 @@
   const pick = a => a[Math.floor(Math.random() * a.length)];
 
   /* ---------- breeding: exam → affinity bucket → final form ---------- */
-  const AFF_MAP = { "saa-c03": "arch", "sapc02": "arch", "dop-c02": "gear", "mla_c01": "sage", "aip-c01": "sage", "scs-c03": "guard" };
+  const AFF_MAP = { "saa-c03": "arch", "sapc02": "arch", "dop-c02": "gear", "mla_c01": "sage", "aip-c01": "sage", "aib-c01": "sage", "scs-c03": "guard" };
   const AFF_NAME = { arch: "建築", guard: "守護", gear: "機關", sage: "賢者" };
   const FORMS = {
     arch:  { name: "蒼穹雲王 👑", line: "這朵雲，撐得起整片天空 ⛅" },
