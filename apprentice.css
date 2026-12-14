@@ -50,3 +50,20 @@ html[data-companion="apprentice"] #shrineBtn{display:none}
   transform:rotate(45deg);
 }
 @media (prefers-reduced-motion: reduce){ .ap-say{transition:none; transform:none} }
+
+#apprenticeMode {
+  position:fixed; z-index:91; bottom:98px; right:14px;
+  width:34px; height:34px; border-radius:50%; padding:0;
+  border:1px solid var(--border,#e1e5ec); background:var(--surface,#fff);
+  color:var(--text,#253250); font:600 13px system-ui; cursor:pointer;
+  box-shadow:0 2px 8px rgba(0,0,0,.1);
+}
+#apprenticeMode:hover { border-color:var(--accent,#ff9900) }
+html[data-companion="apprentice"] #apprenticeMode { bottom:14px; right:56px }
+#apprentice[data-mode="3d"] { background:radial-gradient(ellipse at 35% 26%,#fff,#d6dfee 75%,#b4c1db) }
+#apprentice.loading { opacity:1; transform:none; pointer-events:none }
+#apprentice .ap-loading:not(:empty) {
+  position:absolute; inset:0; display:grid; place-items:center;
+  color:#364976; font:600 12px system-ui;
+}
+#apprentice.mini .ap-loading { font-size:10px }
