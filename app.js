@@ -21,7 +21,8 @@ const GLS = {
 };
 let progress = LS.get("progress", {});      // id -> {choice:[...], correct:bool}
 let fav = new Set(LS.get("fav", []));        // ids
-const settings = GLS.get("settings", { lang: "both", theme: "light" });
+const mobile = window.matchMedia?.("(max-width: 820px)") || { matches: false };
+const settings = GLS.get("settings", { lang: mobile.matches ? "zh" : "both", theme: "light" });
 
 const saveProgress = () => LS.set("progress", progress);
 const saveFav = () => LS.set("fav", [...fav]);
@@ -90,7 +91,7 @@ function qText(q) {
   const en = `<span class="en">${esc(q.question_en)}</span>`;
   const zh = q.question_zh ? `<span class="zh">${esc(q.question_zh)}</span>` : `<span class="zh nozh">（本題無中文翻譯）</span>`;
   if (settings.lang === "en") return intro + en;
-  if (settings.lang === "zh") return intro + (q.question_zh ? `<span class="en">${esc(q.question_zh)}</span>` : en + zh);
+  if (settings.lang === "zh") return intro + (q.question_zh ? `<span class="en">${esc(q.question_zh)}</span><button class="mobile-only original-toggle" aria-expanded="false">查看英文原文</button><span class="original" lang="en">${esc(q.question_en)}</span>` : en + zh);
   return intro + en + zh;
 }
 function optInner(q, L) {
@@ -101,7 +102,7 @@ function optInner(q, L) {
     return i >= 0 ? en.slice(i + 1) : "";
   })();
   if (settings.lang === "en") return `<div class="opt-en">${esc(en)}</div>`;
-  if (settings.lang === "zh") return `<div class="opt-en">${esc(zh ? (code && !zh.includes("\n{") ? zh + "\n" + code : zh) : en)}</div>`;
+  if (settings.lang === "zh") return `<div class="opt-en">${esc(zh ? (code && !zh.includes("\n{") ? zh + "\n" + code : zh) : en)}</div>` + (zh ? `<div class="original" lang="en">${esc(en)}</div>` : "");
   return `<div class="opt-en">${esc(en)}</div>` + (zh ? `<span class="opt-zh">${esc(zh)}</span>` : "");
 }
 function optionsHTML(q, selected, graded) {
@@ -179,9 +180,13 @@ function feedbackHTML(q, selected) {
   return `<div class="feedback">
     <div class="fb-line ${correct ? "ok" : "no"}">${correct ? (viaVerdict ? "✓ 答對！（符合 AWS 文件查證正解）" : "✓ 答對！") : "✕ 答錯"}
       <span class="fb-ans">標準答案：${esc(ans)}${vdDiff ? " · 查證正解：" + esc(vd.slice().sort().join(", ")) : ""}</span></div>
+    <div class="mobile-only my-choice">你的選擇　${esc(selected.join(", ") || "未作答")}</div>
+    ${q.research?.verdict?.length || voteEntries.length ? '<button class="mobile-only explain-toggle" aria-expanded="false">展開完整內容</button>' : ''}
+    <div class="feedback-detail">
     ${voteHTML(q)}
     ${diff ? `<div class="note">⚠️ 社群最高票為 <b>${esc(topVote)}</b>，與標準答案 <b>${esc(ans)}</b> 不同。這類題目答案有爭議，建議兩者都理解。</div>` : ""}
     ${researchHTML(q)}
+    </div>
   </div>`;
 }
 function starsHTML(q) {
@@ -247,10 +252,17 @@ function renderNav() {
     return `<button class="${c}" data-idx="${i}">${q.id}</button>`;
   }).join("");
   const cb = $("#qNav .current");
-  if (cb && cb.scrollIntoView) cb.scrollIntoView({ block: "nearest" });
+  if (!mobile.matches && cb && cb.scrollIntoView) cb.scrollIntoView({ block: "nearest" });
 }
 function renderPracticeCard() {
   const card = $("#practiceCard");
+  const current = state.filtered[state.curIdx];
+  const same = card.dataset.question === String(current?.id);
+  const original = same && card.classList.contains("with-original");
+  card.dataset.question = current?.id || "";
+  $("#mobileCount").textContent = state.filtered.length ? (state.curIdx + 1) + " / " + state.filtered.length : "0 / 0";
+  card.classList.remove("with-original");
+  $("#practiceView").classList.toggle("answered", !!current && !!(state.graded || progressOf(current.id)));
   if (!state.filtered.length) {
     card.innerHTML = `<div class="empty">這個範圍沒有題目 🎉<br><span class="muted">換個篩選條件，或繼續加油刷題。</span></div>`;
     $("#submitBtn").disabled = $("#prevBtn").disabled = $("#nextBtn").disabled = true;
@@ -267,9 +279,14 @@ function renderPracticeCard() {
     `<div class="q-text">${qText(q)}</div>` +
     optionsHTML(q, state.selection, state.graded) +
     (state.graded ? feedbackHTML(q, state.selection) : "");
+  if (original) toggleOriginal(card);
   const sb = $("#submitBtn");
   sb.disabled = state.graded ? false : state.selection.length === 0;
-  sb.textContent = state.graded ? "下一題 (Enter)" : "送出 (Enter)";
+  sb.textContent = mobile.matches ? (state.graded ? "下一題 →" : "送出答案") : (state.graded ? "下一題 (Enter)" : "送出 (Enter)");
+  if (mobile.matches && state.graded && $("#nextBtn").disabled) {
+    sb.disabled = true;
+    sb.textContent = "最後一題";
+  }
   $("#retryBtn").classList.toggle("hidden", !state.graded);
 }
 function practiceSelect(L) {
@@ -294,6 +311,7 @@ function practiceSubmit() {
   state.graded = true;
   renderPracticeCard();
   renderNav();
+  if (mobile.matches) $("#practiceCard .feedback").scrollIntoView({ block: "center" });
   document.dispatchEvent(new CustomEvent("quiz:answered", { detail: { qid: q.id, correct, exam: EXAM_ID } })); // pet.js hook (no-op if absent)
 }
 function practiceRetry() {
@@ -307,6 +325,7 @@ function practiceRetry() {
   state.graded = false;
   renderPracticeCard();
   renderNav();
+  mobileTop();
 }
 function practiceNav(dir) {
   const ni = state.curIdx + dir;
@@ -315,6 +334,7 @@ function practiceNav(dir) {
   state.selection = []; state.graded = false;
   renderPracticeCard();
   renderNav();
+  mobileTop();
 }
 function toggleFav() {
   if (!state.filtered.length) return;
@@ -344,6 +364,7 @@ function startExam() {
   else { $("#examTimer").textContent = "∞"; }
   document.dispatchEvent(new CustomEvent("quiz:examStart", { detail: { n: qs.length } })); // pet.js hook (no-op if absent)
   renderExamCard();
+  mobileTop();
 }
 function tickExam() {
   const e = state.exam; if (!e || !e.durationSec) return;
@@ -360,8 +381,13 @@ function renderExamCard() {
   $("#examPos").textContent = e.pos + 1;
   const done = Object.keys(e.answers).filter(id => e.answers[id].length).length;
   $("#examAnswered").textContent = `· 已作答 ${done}/${e.qs.length}`;
-  $("#examCard").innerHTML = headHTML(q, fav.has(q.id)) +
+  const card = $("#examCard");
+  const original = card.dataset.question === String(q.id) && card.classList.contains("with-original");
+  card.classList.remove("with-original");
+  card.dataset.question = q.id;
+  card.innerHTML = headHTML(q, fav.has(q.id)) +
     `<div class="q-text">${qText(q)}</div>` + optionsHTML(q, sel, false);
+  if (original) toggleOriginal(card);
   $("#examPrevBtn").disabled = e.pos === 0;
   $("#examNextBtn").disabled = e.pos === e.qs.length - 1;
   $("#examDots").innerHTML = e.qs.map((qq, i) =>
@@ -379,7 +405,7 @@ function examSelect(L) {
 function examNav(dir) {
   const e = state.exam, ni = e.pos + dir;
   if (ni < 0 || ni >= e.qs.length) return;
-  e.pos = ni; renderExamCard();
+  e.pos = ni; renderExamCard(); mobileTop();
 }
 function submitExam() {
   const e = state.exam; if (!e) return;
@@ -396,7 +422,9 @@ function submitExam() {
   saveProgress();
   const pct = Math.round((correct / e.qs.length) * 100);
   document.dispatchEvent(new CustomEvent("quiz:examDone", { detail: { pct, total: e.qs.length, exam: EXAM_ID, answers: homeAnswers } })); // companion hooks (no-op if absent)
+  closeDrawer();
   renderExamResult(correct, pct);
+  if (state.mode === "exam") mobileTop();
   state.exam._graded = e; // keep for review
 }
 function renderExamResult(correct, pct) {
@@ -470,12 +498,91 @@ function renderStats() {
 }
 
 /* ================= mode / chrome ================= */
+function mobileTop() {
+  if (mobile.matches) window.scrollTo(0, 0);
+}
+function toggleOriginal(card) {
+  const button = card.querySelector(".original-toggle");
+  if (!button) return;
+  const expanded = card.classList.toggle("with-original");
+  button.setAttribute("aria-expanded", expanded);
+  button.textContent = expanded ? "收起英文原文" : "查看英文原文";
+}
 function closeDrawer() {
-  const s = document.querySelector(".sidebar"); if (s) s.classList.remove("open");
-  const b = document.getElementById("drawerBackdrop"); if (b) b.classList.remove("show");
+  const sheet = $("#mobileSheet");
+  if (!sheet.open) return;
+  sheet.close();
+  // Restore the actual controls and their listeners for desktop and rotation.
+  for (const child of [...$("#sheetBody").children]) {
+    child.placeholder.replaceWith(child);
+    delete child.placeholder;
+  }
+  $("#mobileActions").hidden = true;
+}
+function syncPetMenu() {
+  const on = !!$("#pet");
+  $("#mobileToggle").textContent = on ? "停用雲寶" : "啟用雲寶";
+  $("#mobilePet").textContent = document.body.classList.contains("show-pet") ? "收起雲寶" : "顯示雲寶";
+  $("#mobileHome").disabled = $("#mobilePet").disabled = !on;
+  $("#mobileShrine").hidden = !$("#shrineBtn");
+}
+function openSheet(title, selectors) {
+  const sheet = $("#mobileSheet");
+  $("#sheetTitle").textContent = title;
+  for (const selector of selectors) {
+    const child = $(selector);
+    child.placeholder = document.createComment(selector);
+    child.before(child.placeholder);
+    $("#sheetBody").append(child);
+  }
+  sheet.showModal();
+  $("#sheetBody").scrollTop = 0;
+  const current = sheet.querySelector(".current");
+  if (current) current.scrollIntoView({block:"center"});
+}
+function initMobile() {
+  const sheet = $("#mobileSheet");
+  $("#sheetDone").onclick = closeDrawer;
+  $("#sheetBody").addEventListener("click", e => {
+    if (e.target.closest(".chip, #scopeSeg button, #diffSeg button")) {
+      $("#sheetBody").scrollTop = 0;
+      mobileTop();
+    }
+  });
+  sheet.oncancel = e => { e.preventDefault(); closeDrawer(); };
+  sheet.onclick = e => { if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) closeDrawer(); };
+  $("#menuBtn").onclick = () => openSheet("選題與篩選", [".sidebar"]);
+  $("#examMap").onclick = () => openSheet("答題卡 · 藍色為已作答", ["#examDots"]);
+  $("#moreBtn").onclick = () => {
+    syncPetMenu();
+    $("#mobileActions").hidden = false;
+    openSheet("模式與設定", ["#tabs", ".topbar-right", "#mobileActions"]);
+  };
+  $("#mobileToggle").onclick = () => {
+    document.body.classList.remove("show-pet");
+    $("#petToggle")?.click();
+    syncPetMenu();
+  };
+  $("#mobilePet").onclick = () => { document.body.classList.toggle("show-pet"); closeDrawer(); };
+  $("#mobileHome").onclick = () => { closeDrawer(); window.CloudletHome?.open(); };
+  $("#mobileShrine").onclick = () => { closeDrawer(); $("#shrineBtn")?.click(); };
+  document.addEventListener("click", e => {
+    if (e.target.matches(".original-toggle")) toggleOriginal(e.target.closest(".card"));
+    if (e.target.matches(".explain-toggle")) {
+      const expanded = e.target.closest(".feedback").classList.toggle("expanded");
+      e.target.setAttribute("aria-expanded", expanded);
+      e.target.textContent = expanded ? "收起完整內容" : "展開完整內容";
+    }
+  });
+  mobile.addEventListener("change", () => {
+    closeDrawer();
+    if (state.mode === "practice") renderPracticeCard();
+  });
 }
 function switchMode(m) {
   state.mode = m;
+  $("#mobileCount").textContent = m === "exam" ? "模擬考" : "統計";
+  mobileTop();
   $$("#tabs .tab").forEach(b => b.classList.toggle("active", b.dataset.mode === m));
   $("#practiceView").classList.toggle("hidden", m !== "practice");
   $("#examView").classList.toggle("hidden", m !== "exam");
@@ -514,6 +621,7 @@ function initExamPicker() {
 
 /* ================= keyboard ================= */
 document.addEventListener("keydown", e => {
+  if ($("#mobileSheet").open || e.target.closest("select,summary,button.mobile-only")) return;
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") {
     if (e.key === "Escape") e.target.blur();
     return;
@@ -558,13 +666,9 @@ function init() {
   $("#scopeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; $$("#scopeSeg button").forEach(x => x.classList.toggle("active", x === b)); state.scope = b.dataset.scope; state.selection = []; state.graded = false; renderPractice(); });
   $("#tagChips").addEventListener("click", e => { const c = e.target.closest(".chip"); if (!c) return; state.tag = c.dataset.tag || null; state.selection = []; state.graded = false; renderPractice(); });
   $("#diffSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; $$("#diffSeg button").forEach(x => x.classList.toggle("active", x === b)); state.minDiff = +b.dataset.mindiff; state.selection = []; state.graded = false; renderPractice(); });
-  $("#qNav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; state.curIdx = +b.dataset.idx; state.selection = []; state.graded = false; renderPracticeCard(); renderNav(); closeDrawer(); });
+  $("#qNav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; state.curIdx = +b.dataset.idx; state.selection = []; state.graded = false; renderPracticeCard(); renderNav(); closeDrawer(); mobileTop(); });
 
-  // mobile drawer: the sidebar (search / scope / difficulty / tags / question list) slides in
-  const backdrop = document.createElement("div"); backdrop.id = "drawerBackdrop"; document.body.appendChild(backdrop);
-  const menuBtn = $("#menuBtn");
-  if (menuBtn) menuBtn.onclick = () => { const s = $(".sidebar"); const open = !s.classList.contains("open"); s.classList.toggle("open", open); backdrop.classList.toggle("show", open); };
-  backdrop.onclick = closeDrawer;
+  initMobile();
   let st;
   $("#searchBox").addEventListener("input", e => { clearTimeout(st); st = setTimeout(() => { state.search = e.target.value; state.curIdx = 0; state.selection = []; state.graded = false; renderPractice(); }, 180); });
 
@@ -576,7 +680,7 @@ function init() {
   $("#examPrevBtn").onclick = () => examNav(-1);
   $("#examNextBtn").onclick = () => examNav(1);
   $("#examCard").addEventListener("click", e => { const fb = e.target.closest("#favBtn"); if (fb) { toggleFav(); renderExamCard(); return; } const op = e.target.closest(".opt"); if (op) examSelect(op.dataset.letter); });
-  $("#examDots").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { state.exam.pos = +b.dataset.pos; renderExamCard(); } });
+  $("#examDots").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { state.exam.pos = +b.dataset.pos; renderExamCard(); closeDrawer(); mobileTop(); } });
 
   switchMode("practice");
 }

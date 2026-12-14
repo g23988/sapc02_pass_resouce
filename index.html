@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>雲端能力驗測 · Cloud Skills Assessment</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="style.css?v=1c880696">
+<link rel="stylesheet" href="style.css?v=mobile2">
 <link rel="stylesheet" href="pet.css?v=home2-20260928">
 <link rel="stylesheet" href="pet-home.css?v=home3-20261215">
 <link rel="stylesheet" href="shrine.css?v=sh8">
@@ -35,7 +35,17 @@
     </div>
     <button class="icon-btn" id="themeBtn" title="深色 / 淺色">◐</button>
   </div>
+  <span class="mobile-only" id="mobileCount"></span>
+  <button class="mobile-only" id="moreBtn" aria-label="模式與設定" aria-haspopup="dialog">•••</button>
 </header>
+<dialog id="mobileSheet" aria-labelledby="sheetTitle">
+  <div class="sheet-head"><strong id="sheetTitle"></strong><button id="sheetDone">完成</button></div>
+  <div id="sheetBody"></div>
+</dialog>
+<div id="mobileActions" hidden>
+  <button id="mobileHome">雲寶家園</button><button id="mobilePet"></button>
+  <button id="mobileShrine">文昌殿</button><button id="mobileToggle"></button>
+</div>
 
 <!-- ============ PRACTICE MODE ============ -->
 <main id="practiceView" class="view">
@@ -129,6 +139,7 @@
     <div id="examCard" class="card"></div>
     <div class="card-controls">
       <button class="btn ghost" id="examPrevBtn">← 上一題</button>
+      <button class="btn ghost mobile-only" id="examMap">答題卡</button>
       <div id="examDots" class="exam-dots"></div>
       <button class="btn ghost" id="examNextBtn">下一題 →</button>
     </div>
@@ -156,7 +167,7 @@
   if (sel) document.write('<scr' + 'ipt src="data/' + sel + '.js?v=1c880696"></scr' + 'ipt>');
 })();
 </script>
-<script src="app.js?v=1c880696"></script>
+<script src="app.js?v=mobile2"></script>
 <script src="pet-home-model.js?v=home3-20261215" defer></script>
 <script src="pet-home.js?v=home3-20261215" defer></script>
 <script src="apprentice-rig.js?v=sophia112" defer></script>
